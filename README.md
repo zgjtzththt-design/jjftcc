@@ -1,29 +1,32 @@
-# Realistic Sun & Atmosphere (GTA SA Mobile - AML)
+# GTA 6 Realistic Police System (GTA SA Mobile - AML)
 
-ملفات مود شمس واقعية متكاملة لمحمل المودات **AML (Android Mod Loader)** لـ **GTA San Andreas Android** (يدعم `armeabi-v7a` و `arm64-v8a` عبر البحث الديناميكي عن الرموز داخل `libGTASA.so` بدون الاعتماد على عناوين ثابتة قابلة للكراش).
+مود نظام شرطة مستوحى من **GTA 6** لمحمل المودات **AML (Android Mod Loader)** لـ **GTA San Andreas Android**، يدعم معماريتي `armeabi-v7a` و `arm64-v8a` عبر البحث الديناميكي عن رموز `libGTASA.so`.
+
+## المميزات الأساسية
+1. **نظام الشهود وتأخير البلاغ (Witness & 911 Dispatch)**:
+   - عند ارتكاب جريمة بسيطة دون وجود شرطة مباشرة، يبدأ عداد إبلاغ 911 (`4.2 ثانية` افتراضياً).
+   - إذا هربت من محيط الجريمة (`42 متر`) قبل انتهاء البلاغ، يتم إلغاء المطاردة تلقائياً!
+   - الجرائم الخطيرة ضد الشرطة أو الانفجارات تفعّل البلاغ فوراً.
+2. **نظام البحث والاختفاء (Active Pursuit vs Searching)**:
+   - أثناء وجود رؤية مباشرة للشرطة: حالة `POLICE: VISUAL CONTACT` مع نبض أضواء الدورية الأحمر والأزرق أعلى الشاشة.
+   - عند كسر خط الرؤية: يتحول إلى وضع `SEARCHING - EVADE` مع شريط تقدم يعتمد على عدد النجوم وحالة الطقس (المطر والضباب يسهّلان الهروب).
+3. **تصعيد تكتيكي ذكي (Tactical Escalation)**:
+   - ضبط أعداد أفراد الشرطة، سيارات الدورية، ونسبة إغلاق الطرق والحواجز (`Roadblocks`) بشكل متدرج وواقعي من النجمة 1 إلى 6.
 
 ## هيكل الملفات
-- `jni/Android.mk` — ملف بناء المكتبة المشتركة `libRealisticSun.so` مع تحسينات الأداء (`-O3 -ffast-math`).
-- `jni/Application.mk` — إعدادات المعماريات (`armeabi-v7a arm64-v8a`) و `c++_static`.
-- `jni/mod/` — ترويسات AML (`amlmod.h`, `iaml.h`, `logger.h`, `config.h`).
-- `jni/GTASATypes.h` — تعريفات RenderWare و محرك GTA SA المتوافقة مع 32-bit و 64-bit.
-- `jni/SunConfig.h` — تحميل والتحقق من حدود الإعدادات من `RealisticSun.ini`.
-- `jni/RealisticSun.h` / `jni/RealisticSun.cpp` — محرك رسم الشمس الواقعية (هالة الغلاف الجوي، أشعة Godrays محسوبة مسبقاً، توهج عدسة أنامورفيك، عدسات متعددة الطبقات، وتدرج ألوان الساعة الذهبية).
-- `jni/main.cpp` — نقطة دخول AML والربط مع دوال `CCoronas::DoSunAndMoon` و `CCoronas::RenderSunReflection` و `CTimeCycle::Update`.
-- `RealisticSun.ini` — ملف الإعدادات القابل للتعديل.
+- `jni/Android.mk` و `jni/Application.mk`
+- `jni/mod/` (`amlmod.h`, `iaml.h`, `logger.h`, `config.h`)
+- `jni/GTASATypes.h`
+- `jni/PoliceConfig.h`
+- `jni/GTA6Police.h` و `jni/GTA6Police.cpp`
+- `jni/main.cpp`
+- `GTA6Police.ini`
+- `.github/workflows/build.yml`
 
-## طريقة البناء (Android NDK)
-1. تأكد من تثبيت **Android NDK** وإضافة `ndk-build` إلى المسار `PATH`.
-2. من المجلد الرئيسي للمشروع نفّذ:
-   ```bash
-   ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=jni/Android.mk NDK_APPLICATION_MK=jni/Application.mk
-   ```
-3. ستجد الملفات الناتجة داخل:
-   - `libs/armeabi-v7a/libRealisticSun.so`
-   - `libs/arm64-v8a/libRealisticSun.so`
-
-## التركيب داخل اللعبة
-1. انسخ ملف `libRealisticSun.so` المناسب لمعمارية جهازك إلى:
-   `/Android/data/com.rockstargames.gtasa/mods/`
-2. انسخ ملف `RealisticSun.ini` إلى:
-   `/Android/data/com.rockstargames.gtasa/configs/RealisticSun.ini`
+## البناء والتركيب
+- يتم البناء تلقائياً عبر **GitHub Actions**، أو محلياً بالأمر:
+  ```bash
+  ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=jni/Android.mk NDK_APPLICATION_MK=jni/Application.mk
+  ```
+- انسخ `libGTA6Police.so` إلى: `/Android/data/com.rockstargames.gtasa/mods/`
+- انسخ `GTA6Police.ini` إلى: `/Android/data/com.rockstargames.gtasa/configs/GTA6Police.ini`

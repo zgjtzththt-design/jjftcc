@@ -4,7 +4,7 @@
 #include <stdarg.h>
 
 #ifndef LOG_TAG
-#define LOG_TAG "RealisticSunAML"
+#define LOG_TAG "GTA6PoliceAML"
 #endif
 
 class Logger {

@@ -4,63 +4,65 @@
 #include "mod/config.h"
 
 #include "GTASATypes.h"
-#include "SunConfig.h"
-#include "RealisticSun.h"
+#include "PoliceConfig.h"
+#include "GTA6Police.h"
 
 #include <string>
 
 MYMODCFG(
-    "net.realistic.sun.aml",
-    "Realistic Sun & Atmosphere",
-    "1.2.0",
-    "RealisticSunAML"
+    "net.gta6.police.aml",
+    "GTA 6 Realistic Police System",
+    "1.0.0",
+    "GTA6PoliceAML"
 )
 NEEDGAME("com.rockstargames.gtasa")
 
 AML_EXPORT IAML* aml = nullptr;
 
-// Original function trampolines
-static void (*Orig_DoSunAndMoon)() = nullptr;
-static void (*Orig_RenderSunReflection)() = nullptr;
-static void (*Orig_TimeCycleUpdate)() = nullptr;
+// Original trampolines
+static void (*Orig_RegisterCrime_Immed)(void*, int32_t, const CVector&, uint32_t, bool) = nullptr;
+static void (*Orig_WantedUpdate)(void*) = nullptr;
+static void (*Orig_HudDraw)() = nullptr;
 
-static GTASABindings g_Bindings{};
-static SunModConfig  g_Config{};
+static GTASABindings   g_Bindings{};
+static PoliceModConfig g_Config{};
 
-// Hooked CCoronas::DoSunAndMoon()
-static void Hook_DoSunAndMoon() {
-    if (Orig_DoSunAndMoon && !g_Config.replaceVanillaSun) {
-        Orig_DoSunAndMoon();
-    } else if (Orig_DoSunAndMoon && g_Config.replaceVanillaSun) {
-        // Still allow vanilla moon / base corona update at night when sun is below horizon
-        if (g_Bindings.gameClockHours) {
-            const uint8_t hr = *g_Bindings.gameClockHours;
-            if (hr >= 21 || hr <= 4) {
-                Orig_DoSunAndMoon();
-            }
-        }
-    }
-
-    g_RealisticSun.RenderRealisticSun();
-}
-
-// Hooked CCoronas::RenderSunReflection()
-static void Hook_RenderSunReflection() {
-    if (Orig_RenderSunReflection) {
-        Orig_RenderSunReflection();
-        // Subtle second pass when sun is bright and unobstructed for richer water/road specular shimmer
-        if (g_RealisticSun.ShouldBoostReflection() && g_RealisticSun.GetVisibilityFactor() > 0.35f) {
-            Orig_RenderSunReflection();
+// Hook: CWanted::RegisterCrime(eCrimeType, CVector const&, unsigned int, bool)
+static void Hook_RegisterCrime(void* self, int32_t crimeType, const CVector& pos,
+                               uint32_t crimeId, bool policeDontCare) {
+    if (g_GTA6Police.OnRegisterCrime(reinterpret_cast<CWantedHeader*>(self),
+                                     crimeType, pos, crimeId, policeDontCare)) {
+        if (Orig_RegisterCrime) {
+            Orig_RegisterCrime(self, crimeType, pos, crimeId, policeDontCare);
         }
     }
 }
 
-// Hooked CTimeCycle::Update()
-static void Hook_TimeCycleUpdate() {
-    if (Orig_TimeCycleUpdate) {
-        Orig_TimeCycleUpdate();
+// Hook: CWanted::RegisterCrime_Immediately(eCrimeType, CVector const&, unsigned int, bool)
+static void Hook_RegisterCrime_Immed(void* self, int32_t crimeType, const CVector& pos,
+                                     uint32_t crimeId, bool policeDontCare) {
+    if (g_GTA6Police.OnRegisterCrime(reinterpret_cast<CWantedHeader*>(self),
+                                     crimeType, pos, crimeId, policeDontCare)) {
+        if (Orig_RegisterCrime_Immed) {
+            Orig_RegisterCrime_Immed(self, crimeType, pos, crimeId, policeDontCare);
+        }
     }
-    g_RealisticSun.OnTimeCycleUpdate();
+}
+
+// Hook: CWanted::Update()
+static void Hook_WantedUpdate(void* self) {
+    if (Orig_WantedUpdate) {
+        Orig_WantedUpdate(self);
+    }
+    g_GTA6Police.OnWantedUpdate(reinterpret_cast<CWantedHeader*>(self));
+}
+
+// Hook: CHud::Draw()
+static void Hook_HudDraw() {
+    if (Orig_HudDraw) {
+        Orig_HudDraw();
+    }
+    g_GTA6Police.OnHudDraw();
 }
 
 template <typename T>
@@ -78,37 +80,34 @@ static void ResolveSym(void* hLib, const char* symName, T& outPtr, bool required
 
 static bool InitGTASABindings(void* hGTASA) {
     ResolveSym(hGTASA, "RsGlobal", g_Bindings.rsGlobal, true);
-    ResolveSym(hGTASA, "gpCoronaTexture", g_Bindings.gpCoronaTexture, true);
-
-    ResolveSym(hGTASA, "_ZN8CCoronas10SunScreenXE", g_Bindings.sunScreenX, true);
-    ResolveSym(hGTASA, "_ZN8CCoronas10SunScreenYE", g_Bindings.sunScreenY, true);
-    ResolveSym(hGTASA, "_ZN8CCoronas18SunBlockedByCloudsE", g_Bindings.sunBlockedByClouds, false);
-
-    ResolveSym(hGTASA, "_ZN10CTimeCycle13m_VectorToSunE", g_Bindings.vectorToSun, false);
-    ResolveSym(hGTASA, "_ZN10CTimeCycle20m_CurrentStoredValueE", g_Bindings.currentStoredValue, false);
-    ResolveSym(hGTASA, "_ZN10CTimeCycle16m_CurrentColoursE", g_Bindings.currentColours, false);
-
-    ResolveSym(hGTASA, "_ZN6CClock19ms_nGameClockHoursE", g_Bindings.gameClockHours, false);
-    ResolveSym(hGTASA, "_ZN6CClock21ms_nGameClockMinutesE", g_Bindings.gameClockMinutes, false);
-
-    ResolveSym(hGTASA, "_ZN8CWeather13CloudCoverageE", g_Bindings.cloudCoverage, false);
-    ResolveSym(hGTASA, "_ZN8CWeather9FoggynessE", g_Bindings.foggyness, false);
-    ResolveSym(hGTASA, "_ZN8CWeather4RainE", g_Bindings.rain, false);
 
     ResolveSym(hGTASA, "_ZN6CTimer11ms_fTimeStepE", g_Bindings.timeStep, false);
     ResolveSym(hGTASA, "_ZN6CTimer22m_snTimeInMillisecondsE", g_Bindings.timeInMs, false);
+    ResolveSym(hGTASA, "_ZN8CWeather4RainE", g_Bindings.rain, false);
+    ResolveSym(hGTASA, "_ZN8CWeather9FoggynessE", g_Bindings.foggyness, false);
 
-    ResolveSym(hGTASA, "_Z16RwRenderStateSet13RwRenderStatePv", g_Bindings.RwRenderStateSet, true);
+    ResolveSym(hGTASA, "_Z16RwRenderStateSet13RwRenderStatePv", g_Bindings.RwRenderStateSet, false);
     ResolveSym(hGTASA, "_Z16RwRenderStateGet13RwRenderStatePv", g_Bindings.RwRenderStateGet, false);
-    ResolveSym(hGTASA, "_ZN9CSprite2d4DrawEffffffffRK5CRGBA", g_Bindings.CSprite2d_DrawQuad, false);
-    ResolveSym(hGTASA, "_ZN9CSprite2d4DrawERK5CRectRK5CRGBA", g_Bindings.CSprite2d_Draw, false);
-    ResolveSym(hGTASA, "_ZN7CSprite18RenderOneXLUSpriteEfffffhhhhsfhh", g_Bindings.CSprite_RenderOneXLUSprite, false);
+    ResolveSym(hGTASA, "_ZN9CSprite2d8DrawRectERK5CRectRK5CRGBA", g_Bindings.CSprite2d_DrawRect, false);
 
-    if (!g_Bindings.rsGlobal || !g_Bindings.gpCoronaTexture ||
-        !g_Bindings.sunScreenX || !g_Bindings.sunScreenY ||
-        !g_Bindings.RwRenderStateSet ||
-        (!g_Bindings.CSprite2d_DrawQuad && !g_Bindings.CSprite2d_Draw)) {
-        Logger::Error("Core GTA SA symbols missing; aborting RealisticSun hooks.");
+    ResolveSym(hGTASA, "_ZN5CFont8SetScaleEff", g_Bindings.CFont_SetScale, false);
+    ResolveSym(hGTASA, "_ZN5CFont8SetColorE5CRGBA", g_Bindings.CFont_SetColor, false);
+    ResolveSym(hGTASA, "_ZN5CFont21SetDropShadowPositionEa", g_Bindings.CFont_SetDropShadowPosition, false);
+    ResolveSym(hGTASA, "_ZN5CFont10SetDropColorE5CRGBA", g_Bindings.CFont_SetDropColor, false);
+    ResolveSym(hGTASA, "_ZN5CFont10SetFontStyleEh", g_Bindings.CFont_SetFontStyle, false);
+    ResolveSym(hGTASA, "_ZN5CFont14SetOrientationEh", g_Bindings.CFont_SetOrientation, false);
+    ResolveSym(hGTASA, "_ZN5CFont15SetProportionalEh", g_Bindings.CFont_SetProportional, false);
+    ResolveSym(hGTASA, "_ZN5CFont13SetBackgroundEhh", g_Bindings.CFont_SetBackground, false);
+    ResolveSym(hGTASA, "_ZN5CFont11PrintStringEffPt", g_Bindings.CFont_PrintString, false);
+    ResolveSym(hGTASA, "_ZN5CFont16RenderFontBufferEv", g_Bindings.CFont_RenderFontBuffer, false);
+
+    ResolveSym(hGTASA, "_ZN7CWanted14SetWantedLevelEi", g_Bindings.CWanted_SetWantedLevel, false);
+    ResolveSym(hGTASA, "_ZN7CWanted20SetWantedLevelNoDropEi", g_Bindings.CWanted_SetWantedLevelNoDrop, false);
+    ResolveSym(hGTASA, "_Z13FindPlayerPedi", g_Bindings.FindPlayerPed, false);
+    ResolveSym(hGTASA, "_Z23FindPlayerCentreOfWorldi", g_Bindings.FindPlayerCentreOfWorld, false);
+
+    if (!g_Bindings.rsGlobal) {
+        Logger::Error("Core GTA SA symbols missing; aborting GTA6Police hooks.");
         return false;
     }
 
@@ -116,7 +115,7 @@ static bool InitGTASABindings(void* hGTASA) {
 }
 
 extern "C" __attribute__((visibility("default"))) void OnModPreLoad() {
-    // Reserved for early AML loader compatibility
+    // Reserved for AML loader compatibility
 }
 
 ON_MOD_LOAD() {
@@ -131,8 +130,7 @@ ON_MOD_LOAD() {
         return;
     }
 
-    // Load or generate RealisticSun.ini in AML config directory
-    std::string cfgPath = std::string(aml->GetConfigPath()) + "/RealisticSun.ini";
+    std::string cfgPath = std::string(aml->GetConfigPath()) + "/GTA6Police.ini";
     Config ini(cfgPath.c_str());
     g_Config.LoadFromConfig(ini);
     if (!ini.IsLoaded()) {
@@ -141,7 +139,7 @@ ON_MOD_LOAD() {
     }
 
     if (!g_Config.enabled) {
-        Logger::Info("RealisticSun is disabled via RealisticSun.ini.");
+        Logger::Info("GTA6Police is disabled via GTA6Police.ini.");
         return;
     }
 
@@ -149,36 +147,43 @@ ON_MOD_LOAD() {
         return;
     }
 
-    g_RealisticSun.Initialize(g_Bindings, g_Config);
+    g_GTA6Police.Initialize(g_Bindings, g_Config);
 
-    // Install hooks safely via symbol lookup
-    uintptr_t symDoSunAndMoon = aml->GetSym(hGTASA, "_ZN8CCoronas12DoSunAndMoonEv");
-    if (symDoSunAndMoon) {
-        aml->Hook(reinterpret_cast<void*>(symDoSunAndMoon),
-                  reinterpret_cast<void*>(Hook_DoSunAndMoon),
-                  reinterpret_cast<void**>(&Orig_DoSunAndMoon));
-        Logger::Info("Hooked CCoronas::DoSunAndMoon");
+    uintptr_t symRegCrime = aml->GetSym(hGTASA, "_ZN7CWanted13RegisterCrimeE10eCrimeTypeRK7CVectorjb");
+    if (symRegCrime) {
+        aml->Hook(reinterpret_cast<void*>(symRegCrime),
+                  reinterpret_cast<void*>(Hook_RegisterCrime),
+                  reinterpret_cast<void**>(&Orig_RegisterCrime));
+        Logger::Info("Hooked CWanted::RegisterCrime");
+    }
+
+    uintptr_t symRegImmed = aml->GetSym(hGTASA, "_ZN7CWanted25RegisterCrime_ImmediatelyE10eCrimeTypeRK7CVectorjb");
+    if (symRegImmed) {
+        aml->Hook(reinterpret_cast<void*>(symRegImmed),
+                  reinterpret_cast<void*>(Hook_RegisterCrime_Immed),
+                  reinterpret_cast<void**>(&Orig_RegisterCrime_Immed));
+        Logger::Info("Hooked CWanted::RegisterCrime_Immediately");
+    }
+
+    uintptr_t symWantedUpdate = aml->GetSym(hGTASA, "_ZN7CWanted6UpdateEv");
+    if (symWantedUpdate) {
+        aml->Hook(reinterpret_cast<void*>(symWantedUpdate),
+                  reinterpret_cast<void*>(Hook_WantedUpdate),
+                  reinterpret_cast<void**>(&Orig_WantedUpdate));
+        Logger::Info("Hooked CWanted::Update");
     } else {
-        Logger::Error("Could not find CCoronas::DoSunAndMoon symbol!");
+        Logger::Error("Could not find CWanted::Update symbol!");
     }
 
-    uintptr_t symSunRefl = aml->GetSym(hGTASA, "_ZN8CCoronas19RenderSunReflectionEv");
-    if (symSunRefl) {
-        aml->Hook(reinterpret_cast<void*>(symSunRefl),
-                  reinterpret_cast<void*>(Hook_RenderSunReflection),
-                  reinterpret_cast<void**>(&Orig_RenderSunReflection));
-        Logger::Info("Hooked CCoronas::RenderSunReflection");
-    }
-
-    uintptr_t symTimeCycle = aml->GetSym(hGTASA, "_ZN10CTimeCycle6UpdateEv");
-    if (symTimeCycle) {
-        aml->Hook(reinterpret_cast<void*>(symTimeCycle),
-                  reinterpret_cast<void*>(Hook_TimeCycleUpdate),
-                  reinterpret_cast<void**>(&Orig_TimeCycleUpdate));
-        Logger::Info("Hooked CTimeCycle::Update");
+    uintptr_t symHudDraw = aml->GetSym(hGTASA, "_ZN4CHud4DrawEv");
+    if (symHudDraw) {
+        aml->Hook(reinterpret_cast<void*>(symHudDraw),
+                  reinterpret_cast<void*>(Hook_HudDraw),
+                  reinterpret_cast<void**>(&Orig_HudDraw));
+        Logger::Info("Hooked CHud::Draw");
     }
 }
 
 ON_MOD_UNLOAD() {
-    Logger::Info("RealisticSun unloaded.");
+    Logger::Info("GTA6Police unloaded.");
 }
