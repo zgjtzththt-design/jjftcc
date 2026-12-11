@@ -1,0 +1,89 @@
+name: Build RealisticSun AML (Android NDK)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ndk:
+    name: Build libRealisticSun.so (ARMv7 & ARM64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Locate or Install Android NDK
+        id: ndk
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -x "$NDK_DIR/ndk-build" ]; then
+            if [ -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" ]; then
+              NDK_DIR=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* | sort -V | tail -n 1)
+            fi
+          fi
+          if [ -z "$NDK_DIR" ] || [ ! -x "$NDK_DIR/ndk-build" ]; then
+            echo "Installing Android NDK via sdkmanager..."
+            yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.3.11579264"
+            NDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/26.3.11579264"
+          fi
+          echo "Using NDK: $NDK_DIR"
+          echo "ndk_dir=$NDK_DIR" >> "$GITHUB_OUTPUT"
+          echo "$NDK_DIR" >> "$GITHUB_PATH"
+
+      - name: Build Mod with ndk-build
+        run: |
+          ndk-build -j"$(nproc)" \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=jni/Android.mk \
+            NDK_APPLICATION_MK=jni/Application.mk
+
+      - name: Verify Output Binaries & Exported AML Symbols
+        run: |
+          LLVM_NM="${{ steps.ndk.outputs.ndk_dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for abi in armeabi-v7a arm64-v8a; do
+            SO_PATH="libs/${abi}/libRealisticSun.so"
+            if [ ! -f "$SO_PATH" ]; then
+              echo "ERROR: Missing $SO_PATH"
+              exit 1
+            fi
+            echo "=== ${abi}: $(ls -lh "$SO_PATH") ==="
+            file "$SO_PATH"
+            "$LLVM_NM" -D --defined-only "$SO_PATH" | grep -E "OnModLoad|OnModUnload|aml|modinfo|__GetModInfo|__GetTargetGame"
+          done
+
+      - name: Package Mod Archive
+        run: |
+          mkdir -p dist/mods/armeabi-v7a dist/mods/arm64-v8a dist/configs
+          cp libs/armeabi-v7a/libRealisticSun.so dist/mods/armeabi-v7a/
+          cp libs/arm64-v8a/libRealisticSun.so dist/mods/arm64-v8a/
+          cp RealisticSun.ini dist/configs/RealisticSun.ini
+          cp README.md dist/README.md
+          (cd dist && zip -r ../RealisticSun-AML.zip .)
+          ls -lh RealisticSun-AML.zip
+
+      - name: Upload Compiled Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RealisticSun-AML
+          path: |
+            libs/armeabi-v7a/libRealisticSun.so
+            libs/arm64-v8a/libRealisticSun.so
+            RealisticSun-AML.zip
+          retention-days: 30
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            RealisticSun-AML.zip
+            libs/armeabi-v7a/libRealisticSun.so
+            libs/arm64-v8a/libRealisticSun.so
