@@ -1,4 +1,4 @@
-name: Build GTA6Police AML (Android NDK)
+name: Build GTA6Focus AML (Android NDK)
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build-ndk:
-    name: Build libGTA6Police.so (ARMv7 & ARM64)
+    name: Build libGTA6Focus.so (ARMv7 & ARM64)
     runs-on: ubuntu-latest
 
     steps:
@@ -49,7 +49,7 @@ jobs:
         run: |
           LLVM_NM="${{ steps.ndk.outputs.ndk_dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           for abi in armeabi-v7a arm64-v8a; do
-            SO_PATH="libs/${abi}/libGTA6Police.so"
+            SO_PATH="libs/${abi}/libGTA6Focus.so"
             if [ ! -f "$SO_PATH" ]; then
               echo "ERROR: Missing $SO_PATH"
               exit 1
@@ -62,21 +62,21 @@ jobs:
       - name: Package Mod Archive
         run: |
           mkdir -p dist/mods/armeabi-v7a dist/mods/arm64-v8a dist/configs
-          cp libs/armeabi-v7a/libGTA6Police.so dist/mods/armeabi-v7a/
-          cp libs/arm64-v8a/libGTA6Police.so dist/mods/arm64-v8a/
-          cp GTA6Police.ini dist/configs/GTA6Police.ini
+          cp libs/armeabi-v7a/libGTA6Focus.so dist/mods/armeabi-v7a/
+          cp libs/arm64-v8a/libGTA6Focus.so dist/mods/arm64-v8a/
+          cp GTA6Focus.ini dist/configs/GTA6Focus.ini
           cp README.md dist/README.md
-          (cd dist && zip -r ../GTA6Police-AML.zip .)
-          ls -lh GTA6Police-AML.zip
+          (cd dist && zip -r ../GTA6Focus-AML.zip .)
+          ls -lh GTA6Focus-AML.zip
 
       - name: Upload Compiled Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GTA6Police-AML
+          name: GTA6Focus-AML
           path: |
-            libs/armeabi-v7a/libGTA6Police.so
-            libs/arm64-v8a/libGTA6Police.so
-            GTA6Police-AML.zip
+            libs/armeabi-v7a/libGTA6Focus.so
+            libs/arm64-v8a/libGTA6Focus.so
+            GTA6Focus-AML.zip
           retention-days: 30
 
       - name: Create GitHub Release (on tag push)
@@ -84,6 +84,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            GTA6Police-AML.zip
-            libs/armeabi-v7a/libGTA6Police.so
-            libs/arm64-v8a/libGTA6Police.so
+            GTA6Focus-AML.zip
+            libs/armeabi-v7a/libGTA6Focus.so
+            libs/arm64-v8a/libGTA6Focus.so
